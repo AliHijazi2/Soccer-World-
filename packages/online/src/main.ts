@@ -7,6 +7,7 @@
  * reihenfolgeunabhängig ist, errechnet trotzdem jeder denselben Führenden.
  */
 
+import { parseAmount } from "./amount.ts";
 import {
   BY_ID, PLAYERS, SQUAD_MINIMUM, START_CASH, MATCHDAYS,
   auctionView, botBids, cashOf, fixturesFor, minPriceOf, nextStep,
@@ -273,17 +274,27 @@ function renderMarket(root: HTMLElement) {
 
     const row = el("div", "row");
     const floor = view.leaderClubId ? nextStep(view.displayPrice) : minPriceOf(player);
-    const input = field(`bid-${player.id}`, `mind. ${money(floor)}`, true);
-    row.appendChild(input);
+    const input = field(`bid-${player.id}`, `${(floor / 1_000_000).toFixed(1).replace(".", ",")}`, true);
+    const wrap = el("div", "field");
+    wrap.appendChild(input);
+    wrap.appendChild(el("span", "affix", "Mio"));
+    row.appendChild(wrap);
 
     const bid = el("button", "primary small", "Bieten") as HTMLButtonElement;
     bid.onclick = async () => {
-      const amount = Math.round(Number(input.value.replace(",", ".")) * 1_000_000);
-      if (!Number.isFinite(amount) || amount < floor) {
-        store.note = `Mindestens ${money(floor)}.`; render(); return;
+      const amount = parseAmount(input.value);
+      if (amount === null) {
+        store.note = "Das konnte ich nicht als Betrag lesen."; render(); return;
       }
-      if (amount > cashOf(club) - committed(club.id) + (mine ?? 0)) {
-        store.note = "Dafür reicht dein ungebundenes Geld nicht."; render(); return;
+      if (amount < floor) {
+        store.note = `${money(amount)} ist zu wenig — mindestens ${money(floor)}.`;
+        render(); return;
+      }
+      const available = cashOf(club) - committed(club.id) + (mine ?? 0);
+      if (amount > available) {
+        store.note =
+          `${money(amount)} übersteigt dein ungebundenes Geld (${money(available)}).`;
+        render(); return;
       }
       bid.disabled = true;
       drafts.delete(`bid-${player.id}`);
@@ -291,6 +302,21 @@ function renderMarket(root: HTMLElement) {
     };
     row.appendChild(bid);
     card.appendChild(row);
+
+    // Sofort zeigen, was verstanden wurde — raten muss hier niemand
+    const echo = el("div", "echo");
+    const reflect = () => {
+      const parsed = parseAmount(input.value);
+      if (!input.value.trim()) { echo.textContent = ""; return; }
+      if (parsed === null) { echo.textContent = "Das ist keine Zahl."; return; }
+      echo.textContent = parsed < floor
+        ? `${money(parsed)} — zu wenig, mindestens ${money(floor)}`
+        : `Dein Maximum: ${money(parsed)}`;
+    };
+    input.addEventListener("input", reflect);
+    reflect();
+    card.appendChild(echo);
+
     root.appendChild(card);
   }
 }

@@ -143,6 +143,25 @@
     margin-block-end: 10px;
   }
   .input.small { margin: 0; flex: 1; }
+
+  /* Die Einheit steht im Feld, damit niemand raten muss, ob Euro oder Mio */
+  .field { position: relative; display: flex; flex: 1; min-width: 0; }
+  .field .input { padding-right: 52px; }
+  .affix {
+    position: absolute;
+    right: 12px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--dim);
+    font-size: 0.85rem;
+    pointer-events: none;
+  }
+  .echo {
+    color: var(--dim);
+    font-size: 0.8rem;
+    font-variant-numeric: tabular-nums;
+    min-height: 1.1em;
+  }
   .primary {
     background: var(--accent);
     color: var(--accent-ink);
