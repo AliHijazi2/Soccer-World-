@@ -29,12 +29,15 @@ Kein Hoster, keine Kreditkarte. Dein eigener Rechner betreibt das Spiel, ein
 Gratis-Tunnel gibt ihm eine öffentliche HTTPS-Adresse. Damit lässt sich die App
 auf allen Handys installieren.
 
-**Einmalig einrichten:**
+**Windows:** Docker Desktop installieren, dann `1-EINRICHTEN.bat` doppelklicken.
+Jedes weitere Mal `2-STARTEN.bat`. Die beiden Dateien machen genau das, was
+unten in den Befehlen steht.
+
+**Einmalig einrichten (Mac/Linux):**
 
 ```bash
 # 1. Spiel starten (Docker Desktop ist für Privatnutzung kostenlos)
-docker compose up -d --build
-docker compose exec app npm run new-league -- "Freitagsliga" Ali Marco Lisa
+./start.sh Ali Marco Lisa
 
 # 2. Tailscale installieren, kostenloses Konto anlegen: https://tailscale.com
 tailscale funnel 3000
