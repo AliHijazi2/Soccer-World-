@@ -18,6 +18,26 @@ import {
 
 const $ = (sel: string) => document.querySelector(sel) as HTMLElement;
 
+/**
+ * Was gerade getippt wird, überlebt den Neuaufbau.
+ *
+ * Die Seite baut sich bei jeder Änderung neu auf. Ohne diesen Zwischenspeicher
+ * verschwindet dabei der halb getippte Text, und auf dem Handy klappt die
+ * Tastatur weg, weil ihr Eingabefeld unter ihr weggezogen wird.
+ */
+const drafts = new Map<string, string>();
+
+function field(id: string, placeholder: string, numeric = false): HTMLInputElement {
+  const input = document.createElement("input");
+  input.className = numeric ? "input small" : "input";
+  input.id = id;
+  input.placeholder = placeholder;
+  if (numeric) { input.type = "text"; input.inputMode = "decimal"; }
+  input.value = drafts.get(id) ?? "";
+  input.addEventListener("input", () => drafts.set(id, input.value));
+  return input;
+}
+
 function money(value: number): string {
   if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1).replace(".", ",")} Mio`;
   return `${Math.round(value / 1000)} Tsd`;
@@ -172,15 +192,14 @@ function renderSetup(root: HTMLElement) {
   root.appendChild(el("p", "lead",
     "Noch keine Liga. Trag die Vornamen ein — für jeden entsteht ein Verein."));
 
-  const input = document.createElement("input");
-  input.className = "input";
-  input.placeholder = "Ali, Marco, Lisa";
+  const input = field("setup-names", "Ali, Marco, Lisa");
   root.appendChild(input);
 
   const tempoLabel = el("p", "label", "Tempo");
   root.appendChild(tempoLabel);
   const select = document.createElement("select");
   select.className = "input";
+  select.id = "setup-tempo";
   for (const [value, caption] of [
     ["10|5", "Schnell — 10 Min Markt, dann alle 5 Min ein Spieltag"],
     ["60|30", "Gemütlich — 1 Std Markt, dann alle 30 Min"],
@@ -253,16 +272,13 @@ function renderMarket(root: HTMLElement) {
     if (mine) card.appendChild(text(el("div", "mine"), `Dein Maximum: ${money(mine)}`));
 
     const row = el("div", "row");
-    const input = document.createElement("input");
-    input.className = "input small";
-    input.type = "number";
     const floor = view.leaderClubId ? nextStep(view.displayPrice) : minPriceOf(player);
-    input.placeholder = `mind. ${money(floor)}`;
+    const input = field(`bid-${player.id}`, `mind. ${money(floor)}`, true);
     row.appendChild(input);
 
     const bid = el("button", "primary small", "Bieten") as HTMLButtonElement;
     bid.onclick = async () => {
-      const amount = Math.round(Number(input.value) * 1_000_000);
+      const amount = Math.round(Number(input.value.replace(",", ".")) * 1_000_000);
       if (!Number.isFinite(amount) || amount < floor) {
         store.note = `Mindestens ${money(floor)}.`; render(); return;
       }
@@ -270,6 +286,7 @@ function renderMarket(root: HTMLElement) {
         store.note = "Dafür reicht dein ungebundenes Geld nicht."; render(); return;
       }
       bid.disabled = true;
+      drafts.delete(`bid-${player.id}`);
       await placeBid(player.id, amount);
     };
     row.appendChild(bid);
@@ -351,14 +368,22 @@ function countdown(target: number): string {
 
 function render(): void {
   const root = $("#app");
+
+  // Wer gerade tippt, soll weitertippen können: Feld und Schreibmarke werden
+  // über den Neuaufbau gerettet. Ohne das springt auf dem Handy die Tastatur zu.
+  const active = document.activeElement as HTMLInputElement | null;
+  const activeId = active && root.contains(active) ? active.id : "";
+  const start = activeId ? active!.selectionStart : null;
+  const end = activeId ? active!.selectionEnd : null;
+
   root.textContent = "";
 
   if (!db || !user) {
     root.appendChild(el("p", "lead", "Verbinde…"));
     return;
   }
-  if (!store.state) { renderSetup(root); return; }
-  if (!store.myClubId) { renderClaim(root); return; }
+  if (!store.state) { renderSetup(root); restoreFocus(activeId, start, end); return; }
+  if (!store.myClubId) { renderClaim(root); restoreFocus(activeId, start, end); return; }
 
   const club = myClub()!;
   const header = el("header", "head");
@@ -402,6 +427,17 @@ function render(): void {
     nav.appendChild(button);
   }
   root.appendChild(nav);
+
+  restoreFocus(activeId, start, end);
+}
+
+function restoreFocus(id: string, start: number | null, end: number | null): void {
+  if (!id) return;
+  const next = document.getElementById(id) as HTMLInputElement | null;
+  if (!next) return;
+  next.focus({ preventScroll: true });
+  if (start === null) return;
+  try { next.setSelectionRange(start, end ?? start); } catch { /* nicht jedes Feld kann das */ }
 }
 
 // ------------------------------------------------------------------ Anbindung
@@ -442,6 +478,19 @@ function memoryDb() {
       },
     }),
   };
+}
+
+/** Stellt nur die Uhr in der Standzeile weiter, ohne die Seite anzufassen. */
+function tickBanner(): void {
+  const banner = document.querySelector(".banner");
+  const state = store.state;
+  if (!banner || !state) return;
+  if (state.phase === "build") {
+    banner.textContent = `Aufbauphase — Markt schließt in ${countdown(state.nextDueAt)}`;
+  } else if (state.phase === "running") {
+    banner.textContent =
+      `Spieltag ${state.matchday} von ${MATCHDAYS} — nächster in ${countdown(state.nextDueAt)}`;
+  }
 }
 
 async function boot(): Promise<void> {
@@ -487,8 +536,10 @@ async function boot(): Promise<void> {
     render();
   });
 
-  // Die Uhr läuft weiter, auch wenn niemand etwas anfasst
-  setInterval(() => { render(); void advanceIfDue(); }, 1000);
+  // Die Uhr läuft weiter, auch wenn niemand etwas anfasst. Hier nur den Text
+  // der Standzeile austauschen statt die Seite neu zu bauen: Ein Neuaufbau im
+  // Sekundentakt zerstört jedes Eingabefeld, an dem gerade jemand tippt.
+  setInterval(() => { tickBanner(); void advanceIfDue(); }, 1000);
 }
 
 void boot();
