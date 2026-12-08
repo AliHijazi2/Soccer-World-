@@ -8,21 +8,15 @@
 
 import { chromium } from "playwright";
 
+import { chromiumPath } from "../../shared/chromium.ts";
+
 const [leagueId, clubId] = process.argv.slice(2);
 if (!leagueId || !clubId) {
   console.error("Aufruf: npm run screenshots -- <league-id> <club-id>");
   process.exit(1);
 }
 
-/**
- * Der vorinstallierte Browser der Umgebung, nicht der von Playwright erwartete.
- * Die Build-Nummern weichen ab; ein `playwright install` wäre hier weder nötig
- * noch erlaubt, deshalb wird der Pfad direkt gesetzt.
- */
-const EXECUTABLE = process.env.CHROMIUM_PATH
-  ?? "/opt/pw-browsers/chromium-1194/chrome-linux/chrome";
-
-const browser = await chromium.launch({ executablePath: EXECUTABLE });
+const browser = await chromium.launch({ executablePath: chromiumPath() });
 const page = await browser.newPage({
   viewport: { width: 390, height: 844 },
   deviceScaleFactor: 2,

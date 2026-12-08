@@ -8,6 +8,8 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { chromium } from "playwright";
 
+import { chromiumPath } from "../../shared/chromium.ts";
+
 const SVG = `
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
@@ -30,8 +32,7 @@ mkdirSync(OUT, { recursive: true });
 writeFileSync(`${OUT}/icon.svg`, SVG.trim());
 
 const browser = await chromium.launch({
-  executablePath: process.env.CHROMIUM_PATH
-    ?? "/opt/pw-browsers/chromium-1194/chrome-linux/chrome",
+  executablePath: chromiumPath(),
 });
 const page = await browser.newPage();
 await page.setContent(
