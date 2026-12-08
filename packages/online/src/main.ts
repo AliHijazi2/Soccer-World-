@@ -179,6 +179,15 @@ async function placeBid(playerId: string, amount: number) {
 
 // ------------------------------------------------------------------ Oberfläche
 
+/** Sagt beim Fehlversuch, was das Feld erwartet — statt nur "ungültig" */
+function amountProblem(reason: "empty" | "not_a_number" | "looks_like_euros"): string {
+  if (reason === "looks_like_euros") {
+    return "Das Feld rechnet in Millionen. Für 72 Millionen tippst du 72, für 100.000 tippst du 0,1.";
+  }
+  if (reason === "not_a_number") return "Das ist keine Zahl.";
+  return "Trag erst einen Betrag ein.";
+}
+
 function myClub(): Club | null {
   return store.clubs.find((c) => c.id === store.myClubId) ?? null;
 }
@@ -282,10 +291,9 @@ function renderMarket(root: HTMLElement) {
 
     const bid = el("button", "primary small", "Bieten") as HTMLButtonElement;
     bid.onclick = async () => {
-      const amount = parseAmount(input.value);
-      if (amount === null) {
-        store.note = "Das konnte ich nicht als Betrag lesen."; render(); return;
-      }
+      const parsed = parseAmount(input.value);
+      if (!parsed.ok) { store.note = amountProblem(parsed.reason); render(); return; }
+      const amount = parsed.euros;
       if (amount < floor) {
         store.note = `${money(amount)} ist zu wenig — mindestens ${money(floor)}.`;
         render(); return;
@@ -307,11 +315,16 @@ function renderMarket(root: HTMLElement) {
     const echo = el("div", "echo");
     const reflect = () => {
       const parsed = parseAmount(input.value);
-      if (!input.value.trim()) { echo.textContent = ""; return; }
-      if (parsed === null) { echo.textContent = "Das ist keine Zahl."; return; }
-      echo.textContent = parsed < floor
-        ? `${money(parsed)} — zu wenig, mindestens ${money(floor)}`
-        : `Dein Maximum: ${money(parsed)}`;
+      if (!parsed.ok) {
+        echo.textContent = parsed.reason === "empty" ? "" : amountProblem(parsed.reason);
+        echo.classList.toggle("bad", parsed.reason !== "empty");
+        return;
+      }
+      const tooLow = parsed.euros < floor;
+      echo.classList.toggle("bad", tooLow);
+      echo.textContent = tooLow
+        ? `${money(parsed.euros)} — zu wenig, mindestens ${money(floor)}`
+        : `Dein Maximum: ${money(parsed.euros)}`;
     };
     input.addEventListener("input", reflect);
     reflect();

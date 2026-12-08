@@ -32,19 +32,17 @@ await page.waitForTimeout(500);
 const note = await page.locator(".note").count();
 console.log(note === 0 ? "Gebot angenommen" : "abgelehnt: " + await page.locator(".note").textContent());
 
-// Gegentest: derselbe Betrag in Euro, diesmal über dem Mindestpreis
-await input.fill("73000000");
-await page.waitForTimeout(200);
-console.log("Eingabe 73000000 →", await first.locator(".echo").textContent());
+for (const value of ["73", "0,1", "abc"]) {
+  await input.fill(value);
+  await page.waitForTimeout(150);
+  console.log(`Eingabe ${value.padEnd(9)}→`, await first.locator(".echo").textContent());
+}
+
+await input.fill("73");
+await page.waitForTimeout(150);
 await first.locator("button.primary").click();
 await page.waitForTimeout(500);
 console.log("Gebot steht:", await first.locator(".mine").textContent().catch(() => "—"));
-
-// Und in Millionen getippt
-const second = page.locator(".card").nth(1);
-await second.locator("input").fill("73");
-await page.waitForTimeout(200);
-console.log("Eingabe 73       →", await second.locator(".echo").textContent());
 console.log("Feld:", id);
 console.log("Fehler:", errors.length ? errors.slice(0, 4).join(" | ") : "keine");
 await browser.close();

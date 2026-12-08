@@ -1,26 +1,32 @@
 /**
- * Liest einen Geldbetrag so, wie Leute ihn tippen.
+ * Liest den Betrag aus dem Gebotsfeld. Das Feld rechnet in Millionen.
  *
- * "72" und "72,7" sind Millionen, "72000000" und "72.000.000" sind Euro.
- * Dazwischen liegt eine Lücke von Faktor 25 (höchstes Budget 400 Mio, billigster
- * Mindestpreis 1,43 Mio), also ist die Unterscheidung eindeutig. Vorher wurde
- * stur mal eine Million gerechnet — wer den vollen Betrag eintippte, bekam ein
- * Gebot über 72 Billionen und eine unverständliche Absage.
+ * Hinter dem Feld steht "Mio", und daran richtet sich die Eingabe: 72 sind
+ * 72 Millionen, 0,1 sind hunderttausend. Wer den vollen Betrag eintippt,
+ * bekommt keine stille Umdeutung, sondern einen Hinweis — eine Eingabe, die
+ * mal so und mal so gelesen wird, ist beim Bieten gefährlicher als eine
+ * abgelehnte.
  */
-export function parseAmount(raw: string): number | null {
-  const cleaned = raw.toLowerCase().replace(/mio|mill?\.?|€|\s/g, "").trim();
-  if (!cleaned) return null;
 
-  // Punkte sind Tausendertrennzeichen, sobald ein Komma dabei ist oder
-  // dahinter genau drei Ziffern stehen
-  const normalised = /,/.test(cleaned)
-    ? cleaned.replace(/\./g, "").replace(",", ".")
-    : cleaned.replace(/\.(?=\d{3}\b)/g, "");
+/** Oberhalb davon hat jemand ersichtlich Euro statt Millionen getippt */
+export const MILLIONS_LIMIT = 1000;
 
-  const value = Number(normalised);
-  if (!Number.isFinite(value) || value <= 0) return null;
+export type Amount =
+  | { ok: true; euros: number; millions: number }
+  | { ok: false; reason: "empty" | "not_a_number" | "looks_like_euros" };
 
-  // Unter zehntausend kann niemand Euro meinen — der billigste Spieler kostet
-  // 1,43 Millionen
-  return Math.round(value < 10_000 ? value * 1_000_000 : value);
+export function parseAmount(raw: string): Amount {
+  const cleaned = raw.toLowerCase().replace(/mio\.?|mill?\.?|€|eur|\s/g, "").trim();
+  if (!cleaned) return { ok: false, reason: "empty" };
+
+  // Beträge in diesem Feld sind klein, deshalb trennt sowohl Komma als auch
+  // Punkt die Nachkommastellen. Ein Tausenderpunkt wäre hier sinnlos.
+  const millions = Number(cleaned.replace(",", "."));
+  if (!Number.isFinite(millions) || millions <= 0) {
+    return { ok: false, reason: "not_a_number" };
+  }
+  if (millions >= MILLIONS_LIMIT) {
+    return { ok: false, reason: "looks_like_euros" };
+  }
+  return { ok: true, millions, euros: Math.round(millions * 1_000_000) };
 }
