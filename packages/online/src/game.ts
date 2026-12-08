@@ -13,7 +13,7 @@ import { simulateMatch } from "../../shared/src/rules/match/simulate.ts";
 import { pickBestEleven } from "../../shared/src/rules/lineup.ts";
 import { generateFixtures } from "../../shared/src/rules/schedule.ts";
 import { resolveAuction, minIncrement } from "../../shared/src/rules/auction/rules.ts";
-import { DEFAULT_TACTICS, type MatchPlayer, type MatchSquad, type Position, type Trait }
+import { DEFAULT_TACTICS, type MatchPlayer, type MatchSquad, type Position, type TickerEvent, type Trait }
   from "../../shared/src/types/match.ts";
 import POOL from "./pool.json" with { type: "json" };
 
@@ -52,6 +52,8 @@ export interface LeagueState {
 export interface MatchRecord {
   id: string; matchday: number; home: string; away: string;
   hg: number; ag: number;
+  /** Der Spielverlauf, den die Simulation ohnehin erzeugt (GDD §8.4) */
+  events: TickerEvent[];
 }
 
 /** Alle Gebote: Verein → Spieler → Maximum */
@@ -154,6 +156,7 @@ export function playMatchday(
         id: `${matchday}-${fixture.home}-${fixture.away}`, matchday,
         home: fixture.home, away: fixture.away,
         hg: homeSquad ? 3 : 0, ag: awaySquad ? 3 : 0,
+        events: [],
       });
       continue;
     }
@@ -166,6 +169,8 @@ export function playMatchday(
       id: `${matchday}-${fixture.home}-${fixture.away}`, matchday,
       home: fixture.home, away: fixture.away,
       hg: result.homeGoals, ag: result.awayGoals,
+      // Nur die erzählenden Momente behalten — jeder Fehlpass wäre Ballast
+      events: result.events.filter((e) => e.type !== "big_chance").map((e) => ({ ...e })),
     });
   }
   return results;
@@ -260,6 +265,51 @@ export function auctionView(playerId: string, bids: BidBook): AuctionView {
 
 export function nextStep(current: number): number {
   return snapUp(current + minIncrement(current));
+}
+
+const DEFENDERS: Position[] = ["CB", "RB", "LB"];
+
+/**
+ * Füllt zu kleine Kader mit den schlechtesten freien Spielern auf (GDD §2.4).
+ *
+ * Wer die Aufbauphase verschläft, soll antreten können — sonst verliert er
+ * jedes Spiel kampflos, und seine Gegner gewinnen 21-mal geschenkt. Das
+ * verzerrt die Tabelle für alle, nicht nur für ihn.
+ */
+export function fillShortSquads(clubs: Club[]): Record<string, string[]> {
+  const taken = new Set(clubs.flatMap((c) => c.players));
+  const pool = PLAYERS.filter((p) => !taken.has(p.id))
+    .sort((a, b) => a.o - b.o || a.id.localeCompare(b.id));
+
+  const added: Record<string, string[]> = {};
+  const take = (positions: Position[] | null): PoolPlayer | undefined => {
+    const index = positions
+      ? pool.findIndex((p) => positions.includes(p.p))
+      : 0;
+    if (index < 0) return pool.shift();
+    return pool.splice(index, 1)[0];
+  };
+
+  for (const club of clubs) {
+    const squad = club.players.map((id) => BY_ID.get(id)).filter(Boolean) as PoolPlayer[];
+    const missing: (Position[] | null)[] = [];
+    // Pflichtpositionen zuerst, sonst stehen am Ende vierzehn Feldspieler
+    // ohne Torwart da
+    if (!squad.some((p) => p.p === "GK")) missing.push(["GK"]);
+    for (let i = squad.filter((p) => DEFENDERS.includes(p.p)).length; i < 3; i++) {
+      missing.push(DEFENDERS);
+    }
+    while (squad.length + missing.length < SQUAD_MINIMUM) missing.push(null);
+
+    const chosen: string[] = [];
+    for (const positions of missing) {
+      const player = take(positions);
+      if (!player) break;
+      chosen.push(player.id);
+    }
+    if (chosen.length > 0) added[club.id] = chosen;
+  }
+  return added;
 }
 
 /** Der Bot bietet knapp und berechenbar — er soll Druck machen, nicht gewinnen */

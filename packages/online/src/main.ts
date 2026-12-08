@@ -9,9 +9,12 @@
 
 import { parseAmount } from "./amount.ts";
 import { money, toField } from "./format.ts";
+import { render as sentence } from "../../shared/src/text/engine.ts";
+import { TICKER_TEMPLATES, TICKER_WORDS } from "../../shared/src/text/ticker.de.ts";
+import { hashSeed } from "../../shared/src/rules/rng.ts";
 import {
   BY_ID, PLAYERS, SQUAD_MINIMUM, START_CASH, MATCHDAYS,
-  auctionView, botBids, cashOf, fixturesFor, minPriceOf, nextStep,
+  auctionView, botBids, cashOf, fillShortSquads, fixturesFor, minPriceOf, nextStep,
   playMatchday, resolveAll, standings,
   type BidBook, type Club, type LeagueState, type MatchRecord,
 } from "./game.ts";
@@ -63,13 +66,15 @@ interface Store {
   myClubId: string | null;
   myUserId: string | null;
   tab: "markt" | "kader" | "tabelle" | "ergebnisse";
+  /** Geöffneter Spielbericht, sonst null */
+  openMatch: string | null;
   busy: boolean;
   note: string;
 }
 
 const store: Store = {
   state: null, clubs: [], bids: {}, bidOwners: {}, results: [],
-  myClubId: null, myUserId: null, tab: "markt", busy: false, note: "",
+  myClubId: null, myUserId: null, tab: "markt", openMatch: null, busy: false, note: "",
 };
 
 let db: any = null;
@@ -109,14 +114,23 @@ async function closeBuildPhase(state: LeagueState): Promise<void> {
   }
 
   const { won, prices } = resolveAll(store.clubs, book);
-  for (const club of store.clubs) {
+  const afterAuction = store.clubs.map((club) => {
     const bought = Object.entries(won)
       .filter(([, clubId]) => clubId === club.id)
       .map(([playerId]) => playerId);
-    if (bought.length === 0) continue;
-    const spent = bought.reduce((sum, id) => sum + (prices[id] ?? 0), 0);
+    return {
+      ...club,
+      players: [...club.players, ...bought],
+      spent: club.spent + bought.reduce((sum, id) => sum + (prices[id] ?? 0), 0),
+    };
+  });
+
+  // Wer zu wenige hat, bekommt Freie Agenten — sonst tritt er nicht an
+  const filled = fillShortSquads(afterAuction);
+  for (const club of afterAuction) {
+    const extra = filled[club.id] ?? [];
     await db.doc(`clubs/${club.id}`).update({
-      players: [...club.players, ...bought], spent: club.spent + spent,
+      players: [...club.players, ...extra], spent: club.spent,
     });
   }
 
@@ -371,6 +385,57 @@ function renderTable(root: HTMLElement) {
   root.appendChild(table);
 }
 
+/** Macht aus einem Ereignis den Satz, den die Textbausteine dafür vorsehen */
+function tickerLine(match: MatchRecord, event: MatchRecord["events"][number]): string {
+  return sentence(event.textKey, {
+    ...event.payload,
+    minute: event.minute,
+    player: event.playerName ?? null,
+    // Je nach Schlüssel ist der zweite Spieler Vorbereiter, Torwart oder
+    // der Ausgewechselte — die Vorlage entscheidet, welcher Name sie braucht
+    assist: event.secondaryPlayerName ?? null,
+    keeper: event.secondaryPlayerName ?? null,
+  }, {
+    templates: TICKER_TEMPLATES, words: TICKER_WORDS,
+    seed: hashSeed("ticker", match.id, event.sequence),
+  })
+    // Manche Vorlagen nennen die Minute selbst. In der Liste steht sie schon
+    // links, also wäre sie zweimal da.
+    .replace(new RegExp(`^${event.minute}\\. Minute:\\s*`), "");
+}
+
+function renderTicker(root: HTMLElement, match: MatchRecord) {
+  const name = (id: string) => store.clubs.find((c) => c.id === id)?.name ?? "?";
+
+  const back = el("button", "back", "← Zurück zu den Spielen");
+  back.onclick = () => { store.openMatch = null; render(); };
+  root.appendChild(back);
+
+  const head = el("div", "card");
+  const row = el("div", "row");
+  row.appendChild(el("span", "", name(match.home)));
+  row.appendChild(el("strong", "score big", `${match.hg} : ${match.ag}`));
+  row.appendChild(el("span", "", name(match.away)));
+  head.appendChild(row);
+  head.appendChild(el("div", "dim", `Spieltag ${match.matchday}`));
+  root.appendChild(head);
+
+  if (match.events.length === 0) {
+    root.appendChild(el("p", "lead",
+      "Kein Spielbericht — eine Mannschaft konnte keine elf Spieler stellen."));
+    return;
+  }
+
+  const list = el("div", "ticker");
+  for (const event of [...match.events].sort((a, b) => a.sequence - b.sequence)) {
+    const line = el("div", `tick ${event.type}`);
+    line.appendChild(el("span", "minute", event.minute > 0 ? `${event.minute}'` : ""));
+    line.appendChild(el("span", "said", tickerLine(match, event)));
+    list.appendChild(line);
+  }
+  root.appendChild(list);
+}
+
 function renderResults(root: HTMLElement) {
   if (store.results.length === 0) {
     root.appendChild(el("p", "lead", "Noch nichts gespielt."));
@@ -384,12 +449,15 @@ function renderResults(root: HTMLElement) {
   for (const day of [...byDay.keys()].sort((a, b) => b - a)) {
     root.appendChild(el("p", "label", `Spieltag ${day}`));
     for (const match of byDay.get(day)!) {
-      const card = el("div", "card tight");
+      const card = el("button", "card tight tappable");
       const row = el("div", "row");
       row.appendChild(el("span", "", name(match.home)));
       row.appendChild(el("strong", "score", `${match.hg} : ${match.ag}`));
       row.appendChild(el("span", "", name(match.away)));
       card.appendChild(row);
+      card.appendChild(el("div", "dim", match.events.length > 0
+        ? `${match.events.length} Szenen — antippen` : "kampflos"));
+      card.onclick = () => { store.openMatch = match.id; render(); };
       root.appendChild(card);
     }
   }
@@ -447,9 +515,13 @@ function render(): void {
 
   const body = el("div", "body");
   root.appendChild(body);
+  const open = store.openMatch
+    ? store.results.find((m) => m.id === store.openMatch) ?? null
+    : null;
   if (store.tab === "markt") renderMarket(body);
   else if (store.tab === "kader") renderSquad(body);
   else if (store.tab === "tabelle") renderTable(body);
+  else if (open) renderTicker(body, open);
   else renderResults(body);
 
   const nav = el("nav", "nav");
@@ -458,7 +530,7 @@ function render(): void {
     ["tabelle", "Tabelle"], ["ergebnisse", "Spiele"],
   ] as const) {
     const button = el("button", store.tab === key ? "tab on" : "tab", label);
-    button.onclick = () => { store.tab = key; render(); };
+    button.onclick = () => { store.tab = key; store.openMatch = null; render(); };
     nav.appendChild(button);
   }
   root.appendChild(nav);

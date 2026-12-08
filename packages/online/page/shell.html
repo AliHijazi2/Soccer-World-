@@ -130,6 +130,48 @@
     color: var(--dim);
   }
   .score { font-family: var(--display); font-weight: 700; font-variant-numeric: tabular-nums; }
+  .score.big { font-size: 1.6rem; }
+
+  .tappable {
+    width: 100%;
+    text-align: left;
+    cursor: pointer;
+    font: inherit;
+    color: inherit;
+  }
+  .back {
+    background: none;
+    border: 0;
+    color: var(--accent);
+    font: inherit;
+    padding: 12px 0;
+    cursor: pointer;
+    text-align: left;
+  }
+
+  /* Spielverlauf: Minute links in fester Spalte, damit die Zeilen fluchten */
+  .ticker { display: flex; flex-direction: column; }
+  .tick {
+    display: grid;
+    grid-template-columns: 3.2rem 1fr;
+    gap: 8px;
+    padding: 9px 0;
+    border-bottom: 1px solid var(--line);
+    align-items: baseline;
+  }
+  .tick .minute {
+    color: var(--dim);
+    font-variant-numeric: tabular-nums;
+    font-size: 0.85rem;
+  }
+  .tick .said { min-width: 0; }
+  /* Tore tragen die Partie — sie heben sich ab, alles andere bleibt ruhig */
+  .tick.goal .said,
+  .tick.penalty_scored .said { font-weight: 600; }
+  .tick.goal .minute,
+  .tick.penalty_scored .minute { color: var(--accent); font-weight: 600; }
+  .tick.red_card .said { color: var(--warn); }
+  .tick.halftime, .tick.fulltime { color: var(--dim); font-size: 0.9rem; }
 
   .input {
     background: var(--surface-2);
