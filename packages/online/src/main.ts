@@ -8,6 +8,7 @@
  */
 
 import { parseAmount } from "./amount.ts";
+import { money, toField } from "./format.ts";
 import {
   BY_ID, PLAYERS, SQUAD_MINIMUM, START_CASH, MATCHDAYS,
   auctionView, botBids, cashOf, fixturesFor, minPriceOf, nextStep,
@@ -37,11 +38,6 @@ function field(id: string, placeholder: string, numeric = false): HTMLInputEleme
   input.value = drafts.get(id) ?? "";
   input.addEventListener("input", () => drafts.set(id, input.value));
   return input;
-}
-
-function money(value: number): string {
-  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1).replace(".", ",")} Mio`;
-  return `${Math.round(value / 1000)} Tsd`;
 }
 
 function text(el: HTMLElement, value: string): HTMLElement {
@@ -283,7 +279,7 @@ function renderMarket(root: HTMLElement) {
 
     const row = el("div", "row");
     const floor = view.leaderClubId ? nextStep(view.displayPrice) : minPriceOf(player);
-    const input = field(`bid-${player.id}`, `${(floor / 1_000_000).toFixed(1).replace(".", ",")}`, true);
+    const input = field(`bid-${player.id}`, toField(floor), true);
     const wrap = el("div", "field");
     wrap.appendChild(input);
     wrap.appendChild(el("span", "affix", "Mio"));

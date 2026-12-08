@@ -32,13 +32,14 @@ await page.waitForTimeout(500);
 const note = await page.locator(".note").count();
 console.log(note === 0 ? "Gebot angenommen" : "abgelehnt: " + await page.locator(".note").textContent());
 
-for (const value of ["73", "0,1", "abc"]) {
+// Genau der gemeldete Fall: den angezeigten Mindestpreis eintippen
+for (const value of ["72,7", "72000000", "0,1", "abc"]) {
   await input.fill(value);
   await page.waitForTimeout(150);
   console.log(`Eingabe ${value.padEnd(9)}→`, await first.locator(".echo").textContent());
 }
 
-await input.fill("73");
+await input.fill("72,7");
 await page.waitForTimeout(150);
 await first.locator("button.primary").click();
 await page.waitForTimeout(500);

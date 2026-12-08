@@ -61,8 +61,20 @@ export function cashOf(club: Club): number {
   return START_CASH - club.spent;
 }
 
+/**
+ * Feinheit aller Preise, die jemand eintippen muss: 0,1 Millionen.
+ *
+ * Die Oberfläche zeigt Beträge mit einer Nachkommastelle. Ein Mindestpreis
+ * von 72.710.000 erscheint darin als "72,7 Mio" — wer das eintippt, bietet
+ * 72.700.000 und wird abgelehnt. Betroffen waren 138 von 150 Spielern. Preise
+ * liegen deshalb auf demselben Raster wie ihre Anzeige.
+ */
+export const TICK = 100_000;
+
+const snapUp = (value: number) => Math.ceil(value / TICK) * TICK;
+
 export function minPriceOf(player: PoolPlayer): number {
-  return Math.round(player.v * 0.55);
+  return Math.round(player.v * 0.55 / TICK) * TICK;
 }
 
 function toMatchPlayer(p: PoolPlayer, fitness: number): MatchPlayer {
@@ -247,7 +259,7 @@ export function auctionView(playerId: string, bids: BidBook): AuctionView {
 }
 
 export function nextStep(current: number): number {
-  return current + minIncrement(current);
+  return snapUp(current + minIncrement(current));
 }
 
 /** Der Bot bietet knapp und berechenbar — er soll Druck machen, nicht gewinnen */
